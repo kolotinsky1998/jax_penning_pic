@@ -33,6 +33,7 @@ from .io import (
 )
 from .gyro import gyro_push
 from .particles import boris_push
+from .ring_diagnostics import RingRecorder, validate_ring_config
 from .poisson import (
     build_direct_poisson_data,
     build_fft_capacitance_data,
@@ -529,7 +530,7 @@ def step_once_profiled(state, tables, config: SimulationConfig):
 
 
 def _compute_block_size(config: SimulationConfig) -> int:
-    intervals = [config.log_interval, config.field_dump_interval]
+    intervals = [config.log_interval, config.field_dump_interval, config.ring_dump_interval]
     intervals = [int(v) for v in intervals if int(v) > 0]
     if not intervals:
         return max(1, config.it_num)
@@ -642,8 +643,12 @@ def run_simulation(
     config = config or default_config()
     if not isinstance(config.particle_sample_stride, (int, np.integer)) or config.particle_sample_stride < 0:
         raise ValueError("particle_sample_stride must be a non-negative integer")
+    validate_ring_config(config)
     out_dir = prepare_output_dir(config.output_dir, overwrite=overwrite_output)
     state = create_initial_state(config)
+    rings = None
+    if config.ring_dump_interval:
+        rings = RingRecorder(out_dir, config, state.geometry, float(state.runtime.dt))
     write_metadata(
         out_dir / "metadata.json",
         {
@@ -653,6 +658,7 @@ def run_simulation(
                 "macro_particle_weight": float(state.runtime.ptcls_per_macro),
             },
             "output_schema_version": 3,
+            **({"rings": rings.metadata} if rings is not None else {}),
             "initial_particle_pools": "empty",
             "profiling_enabled": profile,
             "trace_dir": trace_dir,
@@ -691,6 +697,8 @@ def run_simulation(
                 _dump_fields(out_dir, state)
                 _dump_particles(out_dir, state, config)
                 _record_poisson_status(out_dir, state, config)
+            if rings is not None:
+                rings.record_if_due(state, it + 1)
             io_after = time.perf_counter()
             profile_row["io_s"] = io_after - io_before
             profile_row["wall_total_with_io_s"] = io_after - io_t0
@@ -715,6 +723,8 @@ def run_simulation(
             write_json(summary_path, summary)
         else:
             write_json(summary_path, {"note": "Profiling enabled, but per-step rows were not stored."})
+        if rings is not None:
+            rings.finish(int(state.step))
         return state
 
     block_size = _compute_block_size(config)
@@ -748,8 +758,12 @@ def run_simulation(
             _dump_fields(out_dir, state)
             _dump_particles(out_dir, state, config)
             _record_poisson_status(out_dir, state, config)
+        if rings is not None:
+            rings.record_if_due(state, current_step)
 
     if trace_active:
         jax.profiler.stop_trace()
 
+    if rings is not None:
+        rings.finish(int(state.step))
     return state

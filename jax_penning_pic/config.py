@@ -78,6 +78,9 @@ class SimulationConfig:
     # Zero disables particle snapshots; a positive value keeps particles whose
     # stable lifetime identifier is divisible by this stride.
     particle_sample_stride: int = 0
+    ring_dump_interval: int = 0
+    ring_radii: tuple[float, ...] = (0.35, 0.5, 0.65)
+    ring_n_theta: int = 128
 
     @property
     def t_e_kelvin(self) -> float:

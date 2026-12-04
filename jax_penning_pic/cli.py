@@ -36,6 +36,13 @@ def hot_cathode_radius(value: str) -> float:
     return parsed
 
 
+def ring_radius(value: str) -> float:
+    parsed = positive_float(value)
+    if parsed >= 1.0:
+        raise argparse.ArgumentTypeError("must be less than one anode radius")
+    return parsed
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the JAX Penning PIC simulation.")
     parser.add_argument(
@@ -84,6 +91,9 @@ def main() -> None:
     )
     parser.add_argument("--log-interval", type=int, help="Particle counter logging interval.")
     parser.add_argument("--field-dump-interval", type=int, help="Field dump interval for rho_e/rho_i/phi txt files.")
+    parser.add_argument("--ring-dump-interval", type=non_negative_int, help="Density ring output interval (0 disables).")
+    parser.add_argument("--ring-radii", type=ring_radius, nargs="+", help="Ring radii as fractions of the anode radius.")
+    parser.add_argument("--ring-n-theta", type=positive_int, help="Number of evenly spaced azimuthal samples (at least 3).")
     parser.add_argument(
         "--particle-sample-stride",
         type=non_negative_int,
@@ -101,6 +111,10 @@ def main() -> None:
         help="Collect timing summary without writing per-step profiling rows.",
     )
     args = parser.parse_args()
+    if args.ring_n_theta is not None and args.ring_n_theta < 3:
+        parser.error("--ring-n-theta must be at least 3")
+    if args.ring_radii is not None and len(set(args.ring_radii)) != len(args.ring_radii):
+        parser.error("--ring-radii must be distinct")
 
     config = default_config(
         output_dir=args.output_dir,
@@ -117,6 +131,9 @@ def main() -> None:
         "ptcls_per_cell": args.ptcls_per_cell,
         "log_interval": args.log_interval,
         "field_dump_interval": args.field_dump_interval,
+        "ring_dump_interval": args.ring_dump_interval,
+        "ring_radii": tuple(args.ring_radii) if args.ring_radii is not None else None,
+        "ring_n_theta": args.ring_n_theta,
         "particle_sample_stride": args.particle_sample_stride,
         "max_electrons": args.max_electrons,
         "max_ions": args.max_ions,

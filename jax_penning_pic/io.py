@@ -3,8 +3,12 @@ from __future__ import annotations
 import csv
 import json
 from pathlib import Path
+import tempfile
 
 import numpy as np
+
+
+RING_SCHEMA_VERSION = 1
 
 
 OUTPUT_EXACT_FILES = {
@@ -15,6 +19,7 @@ OUTPUT_EXACT_FILES = {
     "profiling_summary.json",
     "fields.pvd",
     "particles.pvd",
+    "ring_complete.json",
 }
 OUTPUT_GLOBS = (
     "fields_*.vtu",
@@ -22,6 +27,8 @@ OUTPUT_GLOBS = (
     "rho_e_*.txt",
     "rho_i_*.txt",
     "phi_*.txt",
+    "ring_[0-9]*.npz",
+    ".ring_*.tmp",
 )
 
 
@@ -55,6 +62,17 @@ def prepare_output_dir(path: str | Path, overwrite: bool = False) -> Path:
 
 def write_metadata(path: Path, data: dict):
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def write_ring_block(path: Path, **arrays: np.ndarray) -> None:
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".ring_", suffix=".tmp", delete=False) as tmp:
+        temporary_path = Path(tmp.name)
+    try:
+        with temporary_path.open("wb") as handle:
+            np.savez(handle, **arrays)
+        temporary_path.replace(path)
+    finally:
+        temporary_path.unlink(missing_ok=True)
 
 
 def append_csv_row(path: Path, row: dict):
