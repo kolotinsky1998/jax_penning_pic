@@ -82,7 +82,7 @@ only known simulation artifacts and preserves unrelated files.
 
 ## Ring spectra on the 70×70 grid
 
-`bash scripts/submit_ring_run.sh` submits the 5,000,000-step GPU simulation
+`bash submit_ring_run.sh` submits the 5,000,000-step GPU simulation
 and a CPU analysis job with an Slurm `afterok` dependency. The preset uses the
 direct Poisson solver without density filtering, macroparticle weight
 110482368, and empty pools with room for 200000 macroparticles per species.
@@ -91,9 +91,9 @@ anode radii every 1000 steps, with 128 angular samples per ring. The
 simulation writes counters every 100 steps and full fields every 100000 steps.
 The submission script prints the shared run directory and both job IDs.
 
-- `bash scripts/submit_ring_run.sh --smoke` checks both jobs with 2000 steps.
+- `bash submit_ring_run.sh --smoke` checks both jobs with 2000 steps.
   This window is for checking the workflow.
-- `bash scripts/submit_ring_run.sh --alias-check` runs 2,000,000 steps with a
+- `bash submit_ring_run.sh --alias-check` runs 2,000,000 steps with a
   200-step ring interval. Compare the overlapping frequency band of
   `spectra-fast/` and `spectra-stride-1000/`. Both use the same window and the
   second uses deliberate unfiltered decimation to reproduce sparse sampling.

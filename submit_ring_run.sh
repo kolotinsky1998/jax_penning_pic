@@ -1,12 +1,12 @@
 #!/bin/bash
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
+cd "$(dirname "${BASH_SOURCE[0]}")"
 
 case "${1:-}" in
   "") preset=production ;;
   --smoke) preset=smoke ;;
   --alias-check) preset=alias-check ;;
-  *) echo "Usage: bash scripts/submit_ring_run.sh [--smoke|--alias-check]" >&2; exit 2 ;;
+  *) echo "Usage: bash submit_ring_run.sh [--smoke|--alias-check]" >&2; exit 2 ;;
 esac
 if (( $# > 1 )); then
   echo "Pass at most one preset" >&2
