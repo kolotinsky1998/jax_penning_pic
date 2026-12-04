@@ -103,8 +103,18 @@ The submission script prints the shared run directory and both job IDs.
   The analysis outside the shared band is available in the fast output.
 
 To resubmit the default analysis for a finished run, use
-`bash sbatch_ring_spectra.sh /path/to/run`. To change the window and run the
-analyzer directly on a compute node:
+`bash sbatch_ring_spectra.sh /path/to/run`. To redraw the maps from zero to
+40 MHz on the cluster, pass the analyzer options to the same script:
+
+```bash
+bash sbatch_ring_spectra.sh /path/to/run --fmin-mhz 0 --fmax-mhz 40 --frequency-points 4001
+```
+
+Use the simulation directory containing `ring_complete.json`, `metadata.json`,
+and `ring_*.npz`. The new CPU job writes a fresh `spectra-*` subdirectory.
+The run path is printed in the Slurm output log.
+
+To change the analysis window and run the analyzer directly on a compute node:
 
 ```bash
 PYTHONPATH=. python scripts/analyze_ring_spectra.py /path/to/run --start-step 1500000

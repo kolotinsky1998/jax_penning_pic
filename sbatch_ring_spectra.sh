@@ -11,25 +11,31 @@
 
 set -euo pipefail
 
-run_dir=${1:?Usage: bash sbatch_ring_spectra.sh RUN_DIR [production|smoke|alias-check]}
-case "${2:-production}" in
-  production|smoke|alias-check) ;;
-  *) echo "Unknown preset: $2" >&2; exit 2 ;;
+run_dir=${1:?Usage: bash sbatch_ring_spectra.sh RUN_DIR [production|smoke|alias-check] [ANALYSIS_OPTIONS]}
+shift
+case "${1:-}" in
+  ""|--*) preset=production ;;
+  production|smoke|alias-check) preset=$1; shift ;;
+  *) echo "Unknown preset: $1" >&2; exit 2 ;;
 esac
+if [[ "${preset}" == alias-check ]] && (( $# > 0 )); then
+  echo "The alias-check preset produces two fixed analyses. Use production to pass custom options." >&2
+  exit 2
+fi
 if [[ -z "${SLURM_JOB_ID:-}" ]]; then
   run_dir="$(cd "${run_dir}" && pwd -P)"
   cd "$(dirname "${BASH_SOURCE[0]}")"
-  exec sbatch --chdir="${PWD}" sbatch_ring_spectra.sh "${run_dir}" "${2:-production}"
+  exec sbatch --chdir="${PWD}" sbatch_ring_spectra.sh "${run_dir}" "${preset}" "$@"
 fi
 
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 BLIS_NUM_THREADS=1
-case "${2:-production}" in
+case "${preset}" in
   production)
-    srun env PYTHONPATH=. python3 -u scripts/analyze_ring_spectra.py "${run_dir}" --start-step 1500000
+    srun env PYTHONPATH=. python3 -u scripts/analyze_ring_spectra.py "${run_dir}" --start-step 1500000 "$@"
     ;;
   smoke)
     srun env PYTHONPATH=. python3 -u scripts/analyze_ring_spectra.py "${run_dir}" \
-      --embedding-length 16 --frequency-points 501 --fmin-mhz -100 --fmax-mhz 100
+      --embedding-length 16 --frequency-points 501 --fmin-mhz -100 --fmax-mhz 100 "$@"
     ;;
   alias-check)
     srun env PYTHONPATH=. python3 -u scripts/analyze_ring_spectra.py "${run_dir}" \
