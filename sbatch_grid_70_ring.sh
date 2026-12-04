@@ -11,9 +11,14 @@
 #SBATCH --account=proj_1827
 
 set -euo pipefail
-cd "${SLURM_SUBMIT_DIR}"
 
-output_dir=${1:?pass the output directory}
+# With bash, submit the job chain from the login node. Slurm runs the worker
+# below from the repository via sbatch --chdir in submit_ring_run.sh.
+if [[ -z "${SLURM_JOB_ID:-}" ]]; then
+  exec bash "$(dirname "${BASH_SOURCE[0]}")/submit_ring_run.sh" "$@"
+fi
+
+output_dir=${1:?Use bash sbatch_grid_70_ring.sh from the login node to submit both jobs.}
 case "${2:-production}" in
   production) steps=5000000; ring_interval=1000; field_interval=100000 ;;
   smoke) steps=2000; ring_interval=20; field_interval=2000 ;;
