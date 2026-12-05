@@ -38,7 +38,37 @@ def test_music_does_not_accept_empty_or_noise_only_rows():
     frequency = np.linspace(-0.4, 0.4, 201)
     for z in (np.zeros(512), rng.normal(size=512) + 1j * rng.normal(size=512)):
         spectrum, gap, rank = music_spectrum(z, 1.0, frequency, 32, 0)
+        assert rank == 0
+        np.testing.assert_array_equal(spectrum, np.ones_like(frequency))
         assert not _candidate_indices(spectrum, rank, gap).size
+
+
+def test_music_centering_does_not_create_an_extra_zero_frequency_line():
+    time = np.arange(192)
+    f0 = 2.5 / time.size
+    z = 7 + np.exp(-2j * np.pi * f0 * time)
+    frequency = np.linspace(-0.04, 0.04, 801)
+    spectrum, gap, rank = music_spectrum(z, 1.0, frequency, 64, 0)
+    assert rank == 1
+    peak, = _candidate_indices(spectrum, rank, gap)
+    assert frequency[peak] == pytest.approx(f0, abs=1e-4)
+
+
+def test_music_agrees_with_direct_noise_projection():
+    rng = np.random.default_rng(29)
+    dt, length, rank = 0.1, 24, 2
+    time = np.arange(180) * dt
+    frequency = np.linspace(-3, 3, 251)
+    z = np.exp(-2j * np.pi * 1.13 * time) + 0.5 * np.exp(2j * np.pi * 1.8 * time)
+    z += 0.2 * (rng.normal(size=time.size) + 1j * rng.normal(size=time.size))
+    actual, _, _ = music_spectrum(z, dt, frequency, length, rank)
+
+    snapshots = np.column_stack([z[k:k + length] for k in range(time.size - length + 1)])
+    centered = snapshots - snapshots.mean(axis=1, keepdims=True)
+    vectors, _, _ = np.linalg.svd(centered, full_matrices=False)
+    steering = np.exp(-2j * np.pi * dt * np.outer(np.arange(length), frequency))
+    expected = length / np.sum(abs(vectors[:, rank:].conj().T @ steering) ** 2, axis=0)
+    np.testing.assert_allclose(actual, expected, rtol=1e-10)
 
 
 def test_harmonic_phase_lock_handles_density_scale():

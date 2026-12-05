@@ -121,14 +121,17 @@ PYTHONPATH=. python scripts/analyze_ring_spectra.py /path/to/run --start-step 15
 ```
 
 Choose the window using the particle counters and mode amplitudes. The default
-MUSIC fit estimates up to three components per series. Use `--music-order` and
+MUSIC fit estimates up to three components per series and allows zero when
+the eigenvalues provide no distinct signal subspace. Use `--music-order` and
 `--embedding-length` to check sensitivity. The default displayed range is
 −10 to +10 MHz in scaled model time. The analysis prints a new output
 directory containing the plots, `spectra.npz`, `peaks.csv`, possible 2:1
 harmonic pairs and the settings in `analysis.json`. A stable peak must recur
 when varying the embedding and order and in both halves of the selected
-window. MUSIC colors show per-mode normalized pseudospectra; the companion
-Hann FFT shows power spectral density. Frequencies use the
+window. MUSIC uses a common color scale with a unit pseudospectrum baseline,
+so a nearly flat column stays dark. The companion Hann FFT shows power
+spectral density. In `spectra.npz`, `music_pseudospectrum` contains the raw
+values and `music` retains the per-mode normalized values. Frequencies use the
 `cos(m*theta - 2*pi*f*t)` convention, with azimuth increasing from +x toward +y.
 
 Ring output is off by default in the simulation CLI. With

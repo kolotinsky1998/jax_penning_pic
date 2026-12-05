@@ -100,10 +100,15 @@ def music_spectrum(
     z = np.asarray(z, dtype=np.complex128)
     if not 0 <= order < length <= z.size - max(1, order) or length < 2:
         raise ValueError("MUSIC requires 2 <= length, order < length and enough snapshots for that order")
-    snapshots = sliding_window_view(z - np.mean(z), length).T.copy()
+    if np.all(z == z[0]):
+        return np.ones_like(frequency, dtype=float), 0.0, 0
+    snapshots = sliding_window_view(z, length).T.copy()
+    # Center across snapshots at each lag. A static spatial component drops
+    # out, and each nonzero frequency retains its exponential lag pattern.
+    snapshots -= snapshots.mean(axis=1, keepdims=True)
     scale = np.linalg.norm(snapshots)
     if scale == 0:
-        return np.zeros_like(frequency), 0.0, 0
+        return np.ones_like(frequency, dtype=float), 0.0, 0
     snapshots /= scale
     values, vectors = np.linalg.eigh(snapshots @ snapshots.conj().T)
     eps = np.finfo(float).eps
@@ -112,7 +117,9 @@ def music_spectrum(
         ranks = np.arange(1, max_order + 1)
         ratios = values[-ranks] / np.maximum(values[-ranks - 1], eps)
         separated = ranks[(ratios >= 1.5) & (values[-ranks] >= values[-1] * 0.005)]
-        order = int(separated[-1]) if separated.size else 1
+        if not separated.size:
+            return np.ones_like(frequency, dtype=float), float(ratios.max()), 0
+        order = int(separated[-1])
     gap = float(values[-order] / max(values[-order - 1], eps))
     steering = np.exp(-2j * np.pi * dt * np.outer(np.arange(length), frequency)) / np.sqrt(length)
     # A unit steering vector has complementary squared projections in the two subspaces.
@@ -121,7 +128,7 @@ def music_spectrum(
 
 
 def _candidate_indices(spectrum: np.ndarray, order: int, gap: float) -> np.ndarray:
-    if gap < 1.5:
+    if order == 0 or gap < 1.5:
         return np.empty(0, dtype=int)
     local = np.flatnonzero((spectrum[1:-1] > spectrum[:-2]) & (spectrum[1:-1] > spectrum[2:])) + 1
     strong = local[spectrum[local] >= 4]
@@ -184,7 +191,6 @@ def analyze_rings(values, dt, radii_m, grid_spacing_m, max_mode, frequency, leng
     coefficients = azimuthal_modes(values)
     means = coefficients[..., 0].real
     coefficients = coefficients[..., 1:modes.size + 1]
-    coefficients -= coefficients.mean(axis=1, keepdims=True)
     shape = (len(SPECIES), radii_m.size, modes.size)
     ps = np.full((*shape, frequency.size), np.nan)
     fft_frequency = np.sort(-np.fft.fftfreq(values.shape[1], d=dt))
@@ -198,11 +204,11 @@ def analyze_rings(values, dt, radii_m, grid_spacing_m, max_mode, frequency, leng
                 if mode > limits[j]:
                     continue
                 z = coefficients[i, :, j, k]
-                _, fft[i, j, k] = fft_power(z, dt)
+                _, fft[i, j, k] = fft_power(z - z.mean(), dt)
                 spectrum, gap, rank = music_spectrum(z, dt, frequency, length, order)
                 eigenvalue_gap[i, j, k] = gap
                 music_order[i, j, k] = rank
-                ps[i, j, k] = spectrum / spectrum.max() if spectrum.any() else spectrum
+                ps[i, j, k] = spectrum
                 indices, checks = _checked_peaks(z, dt, frequency, spectrum, gap, length, rank)
                 for index, (delay_ok, rank_ok, time_ok) in zip(indices, checks):
                     f = frequency[index]
@@ -217,7 +223,8 @@ def analyze_rings(values, dt, radii_m, grid_spacing_m, max_mode, frequency, leng
                     })
     return {
         "m": modes, "m_resolution_limit": limits, "k_theta_rad_m": modes / radii_m[:, None],
-        "frequency_hz": frequency, "fft_frequency_hz": fft_frequency, "music": ps,
+        "frequency_hz": frequency, "fft_frequency_hz": fft_frequency,
+        "music": ps / np.max(ps, axis=-1, keepdims=True), "music_pseudospectrum": ps,
         "fft_power": fft, "eigenvalue_gap": eigenvalue_gap, "music_order": music_order, "azimuthal_mean": means,
     }, peaks
 
