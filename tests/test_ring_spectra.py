@@ -6,6 +6,7 @@ import pytest
 from jax_penning_pic.io import prepare_output_dir, write_ring_block
 from jax_penning_pic.spectral_analysis import (
     _candidate_indices,
+    analyze_rings,
     azimuthal_modes,
     fft_power,
     harmonic_candidates,
@@ -36,11 +37,33 @@ def test_music_resolves_close_off_bin_lines_and_rotation_sign():
 def test_music_does_not_accept_empty_or_noise_only_rows():
     rng = np.random.default_rng(13)
     frequency = np.linspace(-0.4, 0.4, 201)
-    for z in (np.zeros(512), rng.normal(size=512) + 1j * rng.normal(size=512)):
+    noise = rng.normal(size=512) + 1j * rng.normal(size=512)
+    for z in (np.zeros(512), noise):
         spectrum, gap, rank = music_spectrum(z, 1.0, frequency, 32, 0)
         assert rank == 0
-        np.testing.assert_array_equal(spectrum, np.ones_like(frequency))
         assert not _candidate_indices(spectrum, rank, gap).size
+    constant_spectrum, _, _ = music_spectrum(np.zeros(512), 1.0, frequency, 32, 0)
+    np.testing.assert_array_equal(constant_spectrum, np.ones_like(frequency))
+
+
+def test_music_map_keeps_weak_fft_line_without_promoting_it_to_a_peak():
+    t = np.arange(1024)
+    rng = np.random.default_rng(22)
+    f0 = 0.173
+    z = 0.2 * np.exp(-2j * np.pi * f0 * t) + rng.normal(size=t.size) + 1j * rng.normal(size=t.size)
+    theta = np.arange(16) * (2 * np.pi / 16)
+    density = 10 + 2 * (z[:, None] * np.exp(1j * theta)).real
+    data = np.stack((density[:, None, :],) * 2)
+    frequency = np.linspace(0, 0.4, 801)
+    arrays, peaks = analyze_rings(data, 1.0, np.array([1.0]), [0.1, 0.1], 1, frequency, 48, 0)
+
+    assert not peaks
+    assert not arrays["music_order"].any()
+    music = arrays["music_pseudospectrum"][0, 0, 0]
+    fft = arrays["fft_power"][0, 0, 0]
+    assert music.max() > 10
+    assert frequency[music.argmax()] == pytest.approx(f0, abs=0.002)
+    assert arrays["fft_frequency_hz"][fft.argmax()] == pytest.approx(f0, abs=0.002)
 
 
 def test_music_centering_does_not_create_an_extra_zero_frequency_line():

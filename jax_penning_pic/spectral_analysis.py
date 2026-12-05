@@ -96,7 +96,11 @@ def fft_power(z: np.ndarray, dt: float) -> tuple[np.ndarray, np.ndarray]:
 def music_spectrum(
     z: np.ndarray, dt: float, frequency: np.ndarray, length: int, order: int,
 ) -> tuple[np.ndarray, float, int]:
-    """Return the MUSIC pseudospectrum, eigenvalue gap and rank (0 requests automatic rank)."""
+    """Return the MUSIC score, fit eigengap and detection rank.
+
+    Automatic rank zero still yields a rank-one score for inspection when the
+    series varies. Its detection rank prevents that score from labeling peaks.
+    """
     z = np.asarray(z, dtype=np.complex128)
     if not 0 <= order < length <= z.size - max(1, order) or length < 2:
         raise ValueError("MUSIC requires 2 <= length, order < length and enough snapshots for that order")
@@ -117,13 +121,13 @@ def music_spectrum(
         ranks = np.arange(1, max_order + 1)
         ratios = values[-ranks] / np.maximum(values[-ranks - 1], eps)
         separated = ranks[(ratios >= 1.5) & (values[-ranks] >= values[-1] * 0.005)]
-        if not separated.size:
-            return np.ones_like(frequency, dtype=float), float(ratios.max()), 0
-        order = int(separated[-1])
-    gap = float(values[-order] / max(values[-order - 1], eps))
+        if separated.size:
+            order = int(separated[-1])
+    fit_order = max(1, order)
+    gap = float(values[-fit_order] / max(values[-fit_order - 1], eps))
     steering = np.exp(-2j * np.pi * dt * np.outer(np.arange(length), frequency)) / np.sqrt(length)
     # A unit steering vector has complementary squared projections in the two subspaces.
-    noise_projection = 1.0 - np.sum(abs(vectors[:, -order:].conj().T @ steering) ** 2, axis=0)
+    noise_projection = 1.0 - np.sum(abs(vectors[:, -fit_order:].conj().T @ steering) ** 2, axis=0)
     return 1.0 / np.maximum(noise_projection, eps), gap, order
 
 

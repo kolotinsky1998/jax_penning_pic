@@ -45,7 +45,7 @@ def plot_spectra(path, arrays, species_index, radius_index, peaks, args, density
     music_image = axes[0].imshow(
         (10 * np.log10(spectrum)).T, origin="lower", aspect="auto",
         extent=(0.5, m_count + 0.5, frequency[0] - music_half_bin, frequency[-1] + music_half_bin),
-        vmin=0, vmax=30, interpolation="nearest",
+        vmin=0, vmax=args.music_vmax_db, interpolation="nearest",
     )
     fft_centers = fft_frequency[in_band]
     fft_half_bin = (fft_centers[1] - fft_centers[0]) / 2
@@ -56,7 +56,7 @@ def plot_spectra(path, arrays, species_index, radius_index, peaks, args, density
     )
     fig.colorbar(music_image, ax=axes[0], label="MUSIC score (dB re 1)", extend="max")
     fig.colorbar(fft_image, ax=axes[1], label=f"dB re 1 ({density_unit})²/Hz")
-    axes[0].set_title("MUSIC pseudospectrum")
+    axes[0].set_title("MUSIC pseudospectrum (markers: screened peaks)")
     axes[1].set_title("Hann FFT power spectral density")
     for ax in axes:
         ax.set_xlabel("Azimuthal mode m")
@@ -89,11 +89,13 @@ def main() -> None:
     parser.add_argument("--fmax-mhz", type=float, default=10.0)
     parser.add_argument("--frequency-points", type=int, default=2001)
     parser.add_argument("--embedding-length", type=int, default=256)
-    parser.add_argument("--music-order", type=int, default=0, help="0 selects a rank from zero to three for each series.")
+    parser.add_argument("--music-order", type=int, default=0, help="0 estimates detection rank for each series.")
+    parser.add_argument("--music-vmax-db", type=float, default=20.0, help="Upper color limit for the MUSIC plot.")
     args = parser.parse_args()
     if (args.start_step < 0 or args.decimation < 1 or args.m_max < 1 or args.frequency_points < 3
             or args.embedding_length < 2 or not 0 <= args.music_order < args.embedding_length
             or not np.isfinite([args.fmin_mhz, args.fmax_mhz]).all() or args.fmin_mhz >= args.fmax_mhz
+            or not np.isfinite(args.music_vmax_db) or args.music_vmax_db <= 0
             or (args.end_step is not None and args.end_step < args.start_step)):
         parser.error("invalid time window, mode range, frequency grid or MUSIC settings")
 
@@ -149,7 +151,9 @@ def main() -> None:
         "auto_rank_max": 3, "score_min": 4, "eigenvalue_gap_min": 1.5,
         "minimum_wavelength_grid_cells": 6, "density_unit": series.metadata["density_unit"],
         "frequency_convention": "cos(m*theta - 2*pi*f*t); theta increases from +x toward +y",
-        "music_color": "10 log10 of raw MUSIC pseudospectrum on a common 0–30 dB scale; unit baseline",
+        "music_color": "10 log10 of raw MUSIC pseudospectrum; common scale with unit baseline",
+        "music_vmax_db": args.music_vmax_db,
+        "music_rank_zero_map": "rank-one score for nonconstant data; no automatic peak markers",
         "music_snapshot_centering": "subtract the mean across snapshots separately at each lag",
     })
     print(f"Wrote FFT and MUSIC results to {output}")
