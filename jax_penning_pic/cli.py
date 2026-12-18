@@ -110,6 +110,15 @@ def main() -> None:
         action="store_true",
         help="Collect timing summary without writing per-step profiling rows.",
     )
+    parser.add_argument("--plasmatron-enabled", action="store_true", help="Inject positive ions only.")
+    parser.add_argument("--plasmatron-diagnostics", action="store_true", help="Record the switch-on window, also for a control run.")
+    parser.add_argument("--plasmatron-radius-fraction", type=ring_radius)
+    parser.add_argument("--plasmatron-theta-deg", type=float)
+    parser.add_argument("--plasmatron-sigma-cells", type=positive_float)
+    parser.add_argument("--plasmatron-current", type=positive_float, help="Unscaled ion current in A.")
+    parser.add_argument("--plasmatron-ti-ev", type=positive_float)
+    parser.add_argument("--plasmatron-start-step", type=non_negative_int, help="Zero-based pre-push step.")
+    parser.add_argument("--plasmatron-start-phi-v", type=positive_float, help="Minimum initial local maximum in V.")
     args = parser.parse_args()
     if args.ring_n_theta is not None and args.ring_n_theta < 3:
         parser.error("--ring-n-theta must be at least 3")
@@ -121,6 +130,7 @@ def main() -> None:
         cross_section_dir=args.cross_section_dir,
     )
     replacements = {
+        **{k: v for k, v in vars(args).items() if k.startswith("plasmatron_")},
         "poisson_solver": args.poisson_solver,
         "poisson_iterations": args.poisson_iterations,
         "it_num": args.it_num,

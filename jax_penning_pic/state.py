@@ -5,7 +5,7 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 
-from .config import EV, E_M, K_B, SimulationConfig, debye_radius
+from .config import EV, K_B, SimulationConfig, debye_radius
 
 
 class ParticlePool(NamedTuple):
@@ -39,6 +39,9 @@ class FieldState(NamedTuple):
 
 
 class CounterState(NamedTuple):
+    plasmatron_initial: jax.Array
+    plasmatron_continuous: jax.Array
+    plasmatron_missing: jax.Array
     ntot_ionized: jax.Array
     ntot_cold_cathode_leave: jax.Array
     ntot_anode_leave: jax.Array
@@ -76,6 +79,7 @@ class SimState(NamedTuple):
     geometry: GeometryState
     runtime: RuntimeState
     counters: CounterState
+    plasmatron_remainder: jax.Array
     hot_emit_remainder: jax.Array
     cold_emit_remainder: jax.Array
     ion_leave_remainder: jax.Array
@@ -109,13 +113,12 @@ def empty_particle_pool(capacity: int, magnetic_field: float) -> ParticlePool:
 
 def build_runtime(config: SimulationConfig) -> tuple[GeometryState, RuntimeState]:
     scale = config.scale
-    b_scaled = config.b / scale
     n_gas = config.p_pa / (K_B * config.t_gas)
     n_gas_scaled = n_gas / scale
     n_e_scaled = config.n_e / scale
     n_i_scaled = config.n_i / scale
     r_scaled = config.r * scale
-    dt = 1.0 / (EV * b_scaled / E_M) / 10.0 * config.gyro_coeff
+    dt = config.dt
     r_d = debye_radius(n_e_scaled, n_i_scaled, config.t_e_kelvin, config.t_i_kelvin) * 2.0
     if config.grid_size is not None and config.grid_size < 3:
         raise ValueError("grid_size must be at least 3")
@@ -184,6 +187,9 @@ def create_initial_state(config: SimulationConfig) -> SimState:
         poisson_converged=jnp.array(True),
     )
     counters = CounterState(
+        plasmatron_initial=jnp.array(0, dtype=jnp.int32),
+        plasmatron_continuous=jnp.array(0, dtype=jnp.int32),
+        plasmatron_missing=jnp.array(0, dtype=jnp.int32),
         ntot_ionized=jnp.array(0, dtype=jnp.int32),
         ntot_cold_cathode_leave=jnp.array(0, dtype=jnp.int32),
         ntot_anode_leave=jnp.array(0, dtype=jnp.int32),
@@ -196,6 +202,7 @@ def create_initial_state(config: SimulationConfig) -> SimState:
         geometry=geometry,
         runtime=runtime,
         counters=counters,
+        plasmatron_remainder=jnp.array(0.0, dtype=jnp.float32),
         hot_emit_remainder=jnp.array(0.0, dtype=jnp.float32),
         cold_emit_remainder=jnp.array(0.0, dtype=jnp.float32),
         ion_leave_remainder=jnp.array(0.0, dtype=jnp.float32),

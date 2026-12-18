@@ -111,7 +111,10 @@ bash sbatch_ring_spectra.sh /path/to/run --fmin-mhz 0 --fmax-mhz 40 --frequency-
 ```
 
 Use the simulation directory containing `ring_complete.json`, `metadata.json`,
-and `ring_*.npz`. The new CPU job writes a fresh `spectra-*` subdirectory.
+and `ring_*.npz`. From the login node you can also pass its parent, such as
+`outputs/grid_70_ring/`. The script selects the run when exactly one direct
+subdirectory contains `ring_complete.json`, or lists the options when several do.
+The new CPU job writes a fresh `spectra-*` subdirectory.
 The run path is printed in the Slurm output log.
 
 To change the analysis window and run the analyzer directly on a compute node:
@@ -139,11 +142,98 @@ values and `music` retains the per-mode normalized values. Frequencies use the
 
 Ring output is off by default in the simulation CLI. With
 `--ring-dump-interval N`, `ring_*.npz` stores both densities (m⁻² in the scaled
-2D model) with axes `(sample, radius, theta)`. Rows store the pre-push
+2D model) and `phi` in volts with axes `(sample, radius, theta)`. The spectral
+reader also accepts older density-only blocks. Rows store the pre-push
 deposition step and its model time in seconds. The first row at output
 checkpoint `N` therefore has deposition step `N-1`. Analysis requires a
 complete record, as indicated by `ring_complete.json`, and checks the data
 against the schedule in `metadata.json`.
+
+## Локальный ионный плазмотрон на HSE
+
+Из корня проекта с активированным окружением JAX/CUDA запустите сначала
+короткую проверку. Для неё нужны 3200 шагов с включением на шаге 1000.
+Основной вариант выполняет 5 000 000 шагов с включением на шаге 1 500 000.
+
+```bash
+bash submit_plasmatron.sh --smoke
+bash submit_plasmatron.sh
+```
+
+Каждая команда создаёт новый каталог `outputs/plasmatron_70/<preset>_<id>`
+и печатает его путь и номера задач. Элементы массива Slurm запускают
+`reference/` и `plasmatron_1A/` на одной GPU каждый. После успешного
+завершения обеих задач автоматически запускается CPU-анализ. Для повторного
+анализа передайте путь к каталогу пары, сохранив рабочим каталогом корень проекта.
+
+```bash
+sbatch sbatch_plasmatron_analysis.sh outputs/plasmatron_70/production_<id>
+```
+
+В обоих расчётах используются сетка 70×70, одинаковый seed, прямой решатель
+Пуассона без сглаживания заряда, макровес 110482368 и по 200000 слотов на вид.
+Положение источника отсчитывается от центра анода. Азимут растёт от +x к +y.
+
+| Флаг симуляции | Значение в эксперименте |
+| --- | --- |
+| `--plasmatron-enabled` | Только для `plasmatron_1A`. По умолчанию выключен |
+| `--plasmatron-diagnostics` | Для обоих вариантов, требует записи колец |
+| `--plasmatron-radius-fraction`, `--plasmatron-theta-deg` | 0.65 радиуса анода, 0° |
+| `--plasmatron-sigma-cells` | 2 ячейки, гауссово пятно ограничено радиусом 3σ |
+| `--plasmatron-ti-ev` | 0.3 эВ, максвелловские скорости без направленного потока |
+| `--plasmatron-start-step` | 1500000 в основном расчёте, нумерация от нуля |
+| `--plasmatron-start-phi-v` | +30 В относительно анода при включении |
+| `--plasmatron-current` | 1 А до масштабирования |
+
+Источник вносит только однозарядные положительные ионы. Внешнее замыкание
+тока подразумевается. Внутреннее устройство плазмотрона и внешняя цепь
+в модели отсутствуют. Для подбора начального заряда нужны
+`--poisson-solver direct_inverse --disable-rho-filter`. На шаге включения
+код вычисляет фоновое поле до движения частиц, затем по строкам обратной
+матрицы вычисляет отклик на каждую следующую частицу случайной выборки.
+Выбирается первая порция, для которой в пределах одной σ вдоль кольца
+есть максимум не ниже заданного порога и выше двух соседних проб.
+После фактического решения Пуассона проверка повторяется. При неудаче
+или нехватке слотов расчёт завершается с ошибкой.
+
+С шага включения на каждом шаге накапливается дробное число макроионов
+`I * scale * dt / (e * W)`. При 1 А это примерно один макроион за 78 шагов.
+Стартовая порция учитывается отдельно. Обратная связь по потенциалу
+отсутствует, поэтому после включения максимум может уйти ниже нуля.
+Шаг времени модели составляет около 11.37 пс. Короткая проверка начинается
+при слабом заполнении камеры и не характеризует установившийся разряд.
+
+### Запись и анализ
+
+- Каждые 100 шагов записываются счётчики и `ring_*.npz` для 128 углов на
+  радиусах 0.35, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80 R.
+  Штатные VTU и TXT записываются каждые 100000 шагов в основном расчёте.
+- От −100 до +2000 шагов относительно включения `onset_*.npz` сохраняют
+  кольца на каждом шаге. От 0 до +20000 включительно `source_fields_*.npz`
+  сохраняют поля на сетке каждые 100 шагов. Окна ограничены длиной расчёта.
+  Все NPZ содержат `step`, `time_s`, `phi` (В), `n_e`, `n_i` (м⁻² в
+  масштабированной 2D-модели). Время соответствует нанесению заряда
+  до перемещения. В `counters.csv` шаг обозначает число завершённых перемещений.
+- В `analysis/maps/` показаны контроль, плазмотрон и их разность.
+  Для каждого радиуса есть полная карта с усреднением по времени до 1600 строк
+  и карта включения. Белая изолиния отмечает ноль потенциала.
+  `snapshots/` содержит выборочные 2D-срезы с отметкой источника,
+  `comparison/` показывает потенциал с двух сторон камеры, положение и ширину горба.
+- В `peak_dynamics.csv` используется полная частота записи, с приоритетом
+  `onset` в области перекрытия. Отслеживается первый максимум на 0.65 R.
+  Амплитуда отсчитывается от медианы кольца. Порог различимости равен трём
+  медианам абсолютных перепадов между соседними углами, минимум 10⁻⁵ В.
+  Следующий пик ищется в пределах половины предыдущей ширины или 1.5 углового
+  шага, если это больше. После потери пика параметры траектории остаются NaN.
+  Скорость вычисляется по развёрнутому углу в рад/с и зависит от дискретизации.
+  `fwhm_deg` измеряет связную ширину на половине высоты, `positive_arc_deg`
+  измеряет связную дугу выше нуля около пика, `positive_total_deg` учитывает
+  все положительные отсчёты кольца.
+- `injection.csv` содержит заполнение пулов и ток без стартовой порции
+  в исходных амперах. `summary.json` даёт границы времени жизни первого
+  положительного горба. При потере пика или окончании записи известна
+  только нижняя граница. Разность двух расчётов при поздних временах
+  может включать расхождение фаз собственных колебаний разряда.
 
 ## Useful Commands
 

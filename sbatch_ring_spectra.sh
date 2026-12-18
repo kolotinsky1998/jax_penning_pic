@@ -24,6 +24,21 @@ if [[ "${preset}" == alias-check ]] && (( $# > 0 )); then
 fi
 if [[ -z "${SLURM_JOB_ID:-}" ]]; then
   run_dir="$(cd "${run_dir}" && pwd -P)"
+  if [[ ! -f "${run_dir}/ring_complete.json" ]]; then
+    completed=()
+    for marker in "${run_dir}"/*/ring_complete.json; do
+      if [[ -f "${marker}" ]]; then
+        completed+=("${marker%/ring_complete.json}")
+      fi
+    done
+    case "${#completed[@]}" in
+      0) echo "No ring_complete.json in ${run_dir} or its immediate subdirectories." >&2; exit 2 ;;
+      1) run_dir=${completed[0]}; printf 'Using completed run: %s\n' "${run_dir}" ;;
+      *) printf 'Several completed runs found. Pass one of these directories:\n' >&2
+         printf '  %s\n' "${completed[@]}" >&2
+         exit 2 ;;
+    esac
+  fi
   cd "$(dirname "${BASH_SOURCE[0]}")"
   exec sbatch --chdir="${PWD}" sbatch_ring_spectra.sh "${run_dir}" "${preset}" "$@"
 fi

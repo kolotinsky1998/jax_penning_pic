@@ -20,6 +20,7 @@ OUTPUT_EXACT_FILES = {
     "fields.pvd",
     "particles.pvd",
     "ring_complete.json",
+    "onset_complete.json",
 }
 OUTPUT_GLOBS = (
     "fields_*.vtu",
@@ -29,6 +30,8 @@ OUTPUT_GLOBS = (
     "phi_*.txt",
     "ring_[0-9]*.npz",
     ".ring_*.tmp",
+    "onset_[0-9]*.npz",
+    "source_fields_[0-9]*.npz",
 )
 
 

@@ -33,7 +33,8 @@ from .io import (
 )
 from .gyro import gyro_push
 from .particles import boris_push
-from .ring_diagnostics import RingRecorder, validate_ring_config
+from .plasmatron import check_source, inject, validate_source
+from .ring_diagnostics import RingRecorder, SourceWindow, limit_source_block, validate_ring_config
 from .poisson import (
     build_direct_poisson_data,
     build_fft_capacitance_data,
@@ -208,6 +209,8 @@ def _solve_poisson(rho, state, tables, config: SimulationConfig):
 
 
 def _step_kernel_impl(state, tables, config: SimulationConfig):
+    if config.plasmatron_enabled:
+        state = inject(state, config, tables["poisson_direct"])
     with jax.named_scope("deposit"):
         rho_e = linear_charge_deposition(state.electrons, state.geometry, _electron_charge(state), state.fields.rho_e)
         rho_i = linear_charge_deposition(state.ions, state.geometry, _ion_charge(state), state.fields.rho_i)
@@ -327,6 +330,7 @@ def _step_kernel_impl(state, tables, config: SimulationConfig):
     )
 
 
+inject_jitted = jax.jit(inject, static_argnames=("config",))
 step_once_jitted = jax.jit(_step_kernel_impl, static_argnames=("config",))
 
 
@@ -346,6 +350,8 @@ def step_once(state, tables, config: SimulationConfig):
 
 def step_once_profiled(state, tables, config: SimulationConfig):
     profile_row = {"step": int(state.step)}
+    if config.plasmatron_enabled:
+        state = _timed_stage(profile_row, "plasmatron_s", lambda: inject_jitted(state, config, tables["poisson_direct"]))
 
     rho_e = _timed_stage(
         profile_row,
@@ -644,8 +650,10 @@ def run_simulation(
     if not isinstance(config.particle_sample_stride, (int, np.integer)) or config.particle_sample_stride < 0:
         raise ValueError("particle_sample_stride must be a non-negative integer")
     validate_ring_config(config)
-    out_dir = prepare_output_dir(config.output_dir, overwrite=overwrite_output)
     state = create_initial_state(config)
+    validate_source(config, state.geometry)
+    out_dir = prepare_output_dir(config.output_dir, overwrite=overwrite_output)
+    window = SourceWindow(out_dir, config, state) if config.plasmatron_diagnostics else None
     rings = None
     if config.ring_dump_interval:
         rings = RingRecorder(out_dir, config, state.geometry, float(state.runtime.dt))
@@ -659,6 +667,7 @@ def run_simulation(
             },
             "output_schema_version": 3,
             **({"rings": rings.metadata} if rings is not None else {}),
+            **({"onset": window.onset.metadata} if window else {}),
             "initial_particle_pools": "empty",
             "profiling_enabled": profile,
             "trace_dir": trace_dir,
@@ -687,7 +696,10 @@ def run_simulation(
         for it in range(config.it_num):
             io_t0 = time.perf_counter()
             state, profile_row = step_once_profiled(state, tables, config)
+            check_source(state, config, it + 1)
             io_before = time.perf_counter()
+            if window:
+                window.record(state, it + 1)
             if (it + 1) % config.log_interval == 0:
                 append_csv_row(
                     out_dir / "counters.csv",
@@ -723,6 +735,8 @@ def run_simulation(
             write_json(summary_path, summary)
         else:
             write_json(summary_path, {"note": "Profiling enabled, but per-step rows were not stored."})
+        if window:
+            window.onset.finish(int(state.step))
         if rings is not None:
             rings.finish(int(state.step))
         return state
@@ -737,7 +751,8 @@ def run_simulation(
             trace_path.mkdir(parents=True, exist_ok=True)
             jax.profiler.start_trace(str(trace_path))
             trace_active = True
-        num_steps = min(block_size, config.it_num - steps_done)
+        num_steps = min(block_size - steps_done % block_size, config.it_num - steps_done)
+        num_steps = limit_source_block(config, steps_done, num_steps)
         if trace_active:
             with jax.profiler.StepTraceAnnotation("sim_block", step_num=steps_done):
                 state = run_steps_block_jitted(state, tables, config, num_steps)
@@ -752,6 +767,9 @@ def run_simulation(
             trace_active = False
             trace_path = None
         current_step = int(state.step)
+        check_source(state, config, current_step)
+        if window:
+            window.record(state, current_step)
         if current_step % config.log_interval == 0:
             append_csv_row(out_dir / "counters.csv", counters_row(current_step, state.electrons, state.ions, state.geometry, state.counters))
         if current_step % config.field_dump_interval == 0:
@@ -764,6 +782,8 @@ def run_simulation(
     if trace_active:
         jax.profiler.stop_trace()
 
+    if window:
+        window.onset.finish(int(state.step))
     if rings is not None:
         rings.finish(int(state.step))
     return state

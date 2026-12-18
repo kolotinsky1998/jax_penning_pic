@@ -82,6 +82,24 @@ class SimulationConfig:
     ring_radii: tuple[float, ...] = (0.35, 0.5, 0.65)
     ring_n_theta: int = 128
 
+    plasmatron_enabled: bool = False
+    plasmatron_radius_fraction: float = 0.65
+    plasmatron_theta_deg: float = 0.0
+    plasmatron_sigma_cells: float = 2.0
+    plasmatron_current: float = 1.0
+    plasmatron_ti_ev: float = 0.3
+    plasmatron_start_step: int = 1_500_000
+    plasmatron_start_phi_v: float = 30.0
+    plasmatron_diagnostics: bool = False
+
+    @property
+    def dt(self) -> float:
+        return 1.0 / (EV * (self.b / self.scale) / E_M) / 10.0 * self.gyro_coeff
+
+    @property
+    def plasmatron_rate(self) -> float:
+        return self.plasmatron_current * self.scale * self.dt / EV / self.macro_particle_weight
+
     @property
     def t_e_kelvin(self) -> float:
         return self.t_e_ev * 11604.52500617
