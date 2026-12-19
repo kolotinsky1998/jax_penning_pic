@@ -21,7 +21,6 @@ def counters_row(step: int, electrons: ParticlePool, ions: ParticlePool, geometr
         "ni": count_alive(ions),
         "ne_hot": count_hot(electrons, geometry),
         "ni_hot": count_hot(ions, geometry),
-        "plasmatron_initial": int(counters.plasmatron_initial),
         "plasmatron_continuous": int(counters.plasmatron_continuous),
         "plasmatron_missing": int(counters.plasmatron_missing),
         "Ntot_ionized": int(counters.ntot_ionized),

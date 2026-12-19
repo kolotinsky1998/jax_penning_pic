@@ -80,10 +80,11 @@ def width(profile, peak, threshold):
     return float(360 * span / n)
 
 
-def track_peak(steps, phi, dt, start, theta_deg, sigma_deg):
+def track_peak(steps, phi, dt, start, theta_deg, sigma_deg, *, first_ion_step=None):
     """Follow one connected feature. Do not re-acquire unrelated later maxima."""
     n = phi.shape[1]
     spacing = 360 / n
+    source_index = round(theta_deg / spacing) % n
     angle = theta_deg
     gate = sigma_deg
     previous_step = None
@@ -93,21 +94,24 @@ def track_peak(steps, phi, dt, start, theta_deg, sigma_deg):
         if step < start:
             continue
         row = dict(step=int(step), time_s=step * dt, elapsed_s=(step - start) * dt,
+                   source_phi_v=float(profile[source_index]),
                    ring_max_v=float(profile.max()), positive_total_deg=float((profile > 0).sum() * spacing),
                    peak_v=np.nan, amplitude_v=np.nan, angle_deg=np.nan, angle_unwrapped_deg=np.nan,
                    omega_rad_s=np.nan, fwhm_deg=np.nan, positive_arc_deg=np.nan)
         rows.append(row)
-        if lost:
+        if lost or (first_ion_step is not None and step < first_ion_step):
             continue
         profile = profile.astype(float)
         median = np.median(profile)
         noise = np.median(np.abs(profile - np.roll(profile, 1)))
         candidates = np.flatnonzero((profile > np.roll(profile, 1)) & (profile >= np.roll(profile, -1))
                                     & (profile - median > max(1e-5, 3 * noise)))
+        if previous_step is None:
+            candidates = candidates[profile[candidates] > 0]
         delta = (candidates * spacing - angle + 180) % 360 - 180
         allowed = np.flatnonzero(np.abs(delta) <= gate + 1e-8)
         if not allowed.size:
-            lost = True
+            lost = previous_step is not None
             continue
         j = (allowed[np.argmax(profile[candidates[allowed]])] if previous_step is None
              else allowed[np.argmin(np.abs(delta[allowed]))])
@@ -152,7 +156,7 @@ def injection_rows(directory, metadata):
             charge = EV * c["macro_particle_weight"] / c["scale"]
             elapsed = max(0, step - start)
             interval = step - rows[-1]["step"] if rows else 0
-            rows.append(dict(step=step, time_s=step * dt, initial=int(row["plasmatron_initial"]),
+            rows.append(dict(step=step, time_s=step * dt, initial=int(row.get("plasmatron_initial", 0)),
                              continuous=continuous, missing=int(row["plasmatron_missing"]),
                              interval_current_a=(continuous - previous) * charge / (interval * dt) if interval else 0,
                              mean_current_a=continuous * charge / (elapsed * dt) if elapsed else 0,
@@ -160,3 +164,22 @@ def injection_rows(directory, metadata):
                              ion_fill=int(row["ni"]) / c["max_ions"]))
             previous = continuous
     return rows
+
+
+def peak_summary(rows):
+    """Bracket duration from first observed positive peak near the source."""
+    first = next((i for i, row in enumerate(rows) if row["peak_v"] > 0), None)
+    if first is None:
+        return dict(first_positive_s=None, first_positive_v=None, lifetime_end="not_observed",
+                    positive_lifetime_lower_s=None, positive_lifetime_upper_s=None)
+    end = next((i for i in range(first + 1, len(rows)) if not rows[i]["peak_v"] > 0), len(rows))
+    start = rows[first]["elapsed_s"]
+    reason = "record_end" if end == len(rows) else (
+        "below_zero" if np.isfinite(rows[end]["peak_v"]) else "track_lost"
+    )
+    upper = None
+    if reason == "below_zero":
+        upper = rows[end]["elapsed_s"] - rows[max(first - 1, 0)]["elapsed_s"]
+    return dict(first_positive_s=start, first_positive_v=rows[first]["peak_v"], lifetime_end=reason,
+                positive_lifetime_lower_s=rows[end - 1]["elapsed_s"] - start,
+                positive_lifetime_upper_s=upper)

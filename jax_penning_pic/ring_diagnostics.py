@@ -132,15 +132,12 @@ class SourceWindow:
 
 
 def limit_source_block(config, done, count):
-    """Stop at the next extra output or initial verification boundary."""
-    if not (config.plasmatron_diagnostics or config.plasmatron_enabled):
+    """Stop at the next extra output boundary."""
+    if not config.plasmatron_diagnostics:
         return count
     start = config.plasmatron_start_step
-    if done <= start:
-        count = min(count, start + 1 - done)
-    if config.plasmatron_diagnostics:
-        if done <= start + 2000:
-            count = min(count, max(1, start - 100 + 1 - done))
-        elif done <= start + 20_000:
-            count = min(count, (start - done) % 100 + 1)
+    if done <= start + 2000:
+        count = min(count, max(1, start - 100 + 1 - done))
+    elif done <= start + 20_000:
+        count = min(count, (start - done) % 100 + 1)
     return count

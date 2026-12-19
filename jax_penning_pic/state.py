@@ -39,7 +39,6 @@ class FieldState(NamedTuple):
 
 
 class CounterState(NamedTuple):
-    plasmatron_initial: jax.Array
     plasmatron_continuous: jax.Array
     plasmatron_missing: jax.Array
     ntot_ionized: jax.Array
@@ -187,7 +186,6 @@ def create_initial_state(config: SimulationConfig) -> SimState:
         poisson_converged=jnp.array(True),
     )
     counters = CounterState(
-        plasmatron_initial=jnp.array(0, dtype=jnp.int32),
         plasmatron_continuous=jnp.array(0, dtype=jnp.int32),
         plasmatron_missing=jnp.array(0, dtype=jnp.int32),
         ntot_ionized=jnp.array(0, dtype=jnp.int32),

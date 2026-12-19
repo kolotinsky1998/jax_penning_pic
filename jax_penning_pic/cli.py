@@ -118,7 +118,6 @@ def main() -> None:
     parser.add_argument("--plasmatron-current", type=positive_float, help="Unscaled ion current in A.")
     parser.add_argument("--plasmatron-ti-ev", type=positive_float)
     parser.add_argument("--plasmatron-start-step", type=non_negative_int, help="Zero-based pre-push step.")
-    parser.add_argument("--plasmatron-start-phi-v", type=positive_float, help="Minimum initial local maximum in V.")
     args = parser.parse_args()
     if args.ring_n_theta is not None and args.ring_n_theta < 3:
         parser.error("--ring-n-theta must be at least 3")

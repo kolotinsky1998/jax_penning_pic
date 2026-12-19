@@ -86,10 +86,9 @@ class SimulationConfig:
     plasmatron_radius_fraction: float = 0.65
     plasmatron_theta_deg: float = 0.0
     plasmatron_sigma_cells: float = 2.0
-    plasmatron_current: float = 1.0
+    plasmatron_current: float = 5.0
     plasmatron_ti_ev: float = 0.3
     plasmatron_start_step: int = 1_500_000
-    plasmatron_start_phi_v: float = 30.0
     plasmatron_diagnostics: bool = False
 
     @property

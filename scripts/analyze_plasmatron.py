@@ -11,8 +11,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+from jax_penning_pic.config import EV
 from jax_penning_pic.plasmatron_analysis import (
-    injection_rows, merge_series, read_series, track_peak, write_csv,
+    injection_rows, merge_series, peak_summary, read_series, track_peak, write_csv,
 )
 
 
@@ -75,7 +76,7 @@ def draw_maps(ref, src, config, out, label):
         save(fig, out / "maps" / f"{label}_r{radius:.3f}.png")
 
 
-def snapshots(root, config, out):
+def snapshots(paths, config, out):
     start = config["plasmatron_start_step"]
     offsets = np.arange(0, min(config["it_num"] - start, 20001), 100)
     select = np.unique(np.r_[0, min(1, len(offsets)-1), np.linspace(0, len(offsets)-1, 6).astype(int)])
@@ -84,7 +85,7 @@ def snapshots(root, config, out):
     for offset in offsets[select]:
         name = f"source_fields_{start+offset:012d}.npz"
         fig, axes = plt.subplots(2, 3, figsize=(12, 7), layout="constrained")
-        with np.load(root / "reference" / name) as ref, np.load(root / "plasmatron_1A" / name) as src:
+        with np.load(paths[0] / name) as ref, np.load(paths[1] / name) as src:
             for k, (field, title) in enumerate(zip(("phi", "n_i", "n_e"), ("φ, В", "nᵢ, м⁻²", "nₑ, м⁻²"))):
                 a, b = ref[field], src[field]
                 n = len(a)
@@ -124,6 +125,9 @@ def comparison(ref, src, rows, config, out, label):
         axes[1, 1].plot(t, [row[field] for row in subset], lw=1.2, label=label_text)
     axes[1, 1].set_title("Угловая ширина горба, °")
     axes[1, 1].legend()
+    if not any(np.isfinite(row["peak_v"]) for row in subset):
+        for ax in axes[1]:
+            ax.text(.5, .5, "Положительный пик не обнаружен", transform=ax.transAxes, ha="center")
     for ax in axes.flat:
         ax.axvline(0, color="grey", ls="--", lw=.8)
         ax.set_xlabel(unit)
@@ -132,7 +136,10 @@ def comparison(ref, src, rows, config, out, label):
 
 
 def analyze(root):
-    paths = [root / "reference", root / "plasmatron_1A"]
+    sources = [p for p in root.glob("plasmatron_*") if (p / "metadata.json").is_file()]
+    if len(sources) != 1:
+        raise ValueError(f"Expected one plasmatron run under {root}")
+    paths = [root / "reference", sources[0]]
     metadata = [json.loads((d / "metadata.json").read_text()) for d in paths]
     ref, src = metadata
     if ref["config"]["plasmatron_enabled"] or not src["config"]["plasmatron_enabled"]:
@@ -153,20 +160,19 @@ def analyze(root):
     steps, phi = merge_series(regular[1], onset[1])
     start = c["plasmatron_start_step"]
     sigma = np.rad2deg(2 * c["plasmatron_sigma_cells"] / ((c["grid_size"] - 1) * c["plasmatron_radius_fraction"]))
-    rows = track_peak(steps, phi, c["dt"], start, c["plasmatron_theta_deg"], sigma)
-    write_csv(out / "peak_dynamics.csv", rows)
     injection = injection_rows(paths[1], src)
+    rate = c["plasmatron_current"] * c["scale"] * c["dt"] / (EV * c["macro_particle_weight"])
+    first_ion_step = start if injection[-1]["initial"] else start + int(np.ceil(1 / rate)) - 1
+    rows = track_peak(steps, phi, c["dt"], start, c["plasmatron_theta_deg"], sigma,
+                      first_ion_step=first_ion_step)
+    write_csv(out / "peak_dynamics.csv", rows)
     write_csv(out / "injection.csv", injection)
-    end = next((i for i, row in enumerate(rows) if not row["peak_v"] > 0), len(rows))
     pre = onset[0].steps < start
     pre_difference = np.abs(onset[1].phi[pre] - onset[0].phi[pre])
     summary = dict(
         max_pre_onset_control_difference_v=float(pre_difference.max()) if pre_difference.size else None,
-        initial_peak_v=float(rows[0]["peak_v"]) if np.isfinite(rows[0]["peak_v"]) else None,
-        initial_target_met=bool(rows[0]["peak_v"] >= c["plasmatron_start_phi_v"]),
-        positive_lifetime_lower_s=rows[end-1]["elapsed_s"] if end else 0,
-        positive_lifetime_upper_s=rows[end]["elapsed_s"] if end < len(rows) and np.isfinite(rows[end]["peak_v"]) else None,
-        lifetime_end="record_end" if end == len(rows) else ("below_zero" if np.isfinite(rows[end]["peak_v"]) else "track_lost"),
+        current_a=c["plasmatron_current"],
+        **peak_summary(rows),
         injection=injection[-1],
         max_ion_fill=max(r["ion_fill"] for r in injection),
         max_electron_fill=max(r["electron_fill"] for r in injection),
@@ -174,7 +180,7 @@ def analyze(root):
     for label, pair in (("onset", onset), ("full", regular)):
         draw_maps(*pair, c, out, label)
         comparison(*pair, rows, c, out, label)
-    snapshots(root, c, out)
+    snapshots(paths, c, out)
     (out / "summary.json").write_text(json.dumps(summary, indent=2, allow_nan=False))
     print(json.dumps(summary, indent=2))
 

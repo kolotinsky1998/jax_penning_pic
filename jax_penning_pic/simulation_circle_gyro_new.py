@@ -210,7 +210,7 @@ def _solve_poisson(rho, state, tables, config: SimulationConfig):
 
 def _step_kernel_impl(state, tables, config: SimulationConfig):
     if config.plasmatron_enabled:
-        state = inject(state, config, tables["poisson_direct"])
+        state = inject(state, config)
     with jax.named_scope("deposit"):
         rho_e = linear_charge_deposition(state.electrons, state.geometry, _electron_charge(state), state.fields.rho_e)
         rho_i = linear_charge_deposition(state.ions, state.geometry, _ion_charge(state), state.fields.rho_i)
@@ -351,7 +351,7 @@ def step_once(state, tables, config: SimulationConfig):
 def step_once_profiled(state, tables, config: SimulationConfig):
     profile_row = {"step": int(state.step)}
     if config.plasmatron_enabled:
-        state = _timed_stage(profile_row, "plasmatron_s", lambda: inject_jitted(state, config, tables["poisson_direct"]))
+        state = _timed_stage(profile_row, "plasmatron_s", lambda: inject_jitted(state, config))
 
     rho_e = _timed_stage(
         profile_row,
