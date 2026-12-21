@@ -25,7 +25,7 @@ case "${SLURM_ARRAY_TASK_ID}" in
   *) exit 2 ;;
 esac
 srun --gpus=1 env PYTHONPATH=. JAX_PLATFORMS=cuda python3 -u scripts/run_simulation_circle_gyro_new.py \
-  --grid-size 70 --poisson-solver direct_inverse --disable-rho-filter \
+  --grid-size 70 --poisson-solver direct_inverse \
   --macro-particle-weight 110482368 --max-electrons 300000 --max-ions 300000 \
   --it-num "$steps" --log-interval 100 --field-dump-interval "$fields" \
   --particle-sample-stride 0 --ring-dump-interval 100 --ring-n-theta 128 \

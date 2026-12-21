@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from jax_penning_pic.config import EV, default_config
+from jax_penning_pic.interpolation import rho_filter_new
 from jax_penning_pic.plasmatron import (
     check_source, inject, sample_ions, source_center, validate_source,
 )
@@ -18,7 +19,7 @@ from jax_penning_pic.state import create_initial_state
 
 
 def config(**kwargs):
-    base = replace(default_config(), grid_size=32, use_rho_filter=False, max_electrons=512,
+    base = replace(default_config(), grid_size=32, max_electrons=512,
                    max_ions=512, macro_particle_weight=110482368, plasmatron_enabled=True,
                    plasmatron_start_step=2, plasmatron_sigma_cells=1.3, it_num=10,
                    ring_dump_interval=2, ring_radii=(0.5, 0.65), plasmatron_diagnostics=True,
@@ -78,6 +79,11 @@ def test_recorded_fields_and_injection(tmp_path, profile):
     state = run_simulation(c, profile=profile)
     assert state.counters.plasmatron_continuous == int(c.plasmatron_rate * (c.it_num - c.plasmatron_start_step))
     metadata = json.loads((tmp_path / "metadata.json").read_text())
+    assert metadata["config"]["use_rho_filter"] is True
+    raw = state.fields.rho_e + state.fields.rho_i
+    expected_rho = rho_filter_new(raw, state.geometry.nr_anode)
+    assert not np.array_equal(raw, expected_rho)
+    np.testing.assert_allclose(state.fields.rho, expected_rho, rtol=1e-5, atol=1e-9)
     regular = read_series(tmp_path, metadata, "ring")
     onset = read_series(tmp_path, metadata, "onset")
     np.testing.assert_array_equal(regular.steps, [1, 3, 5, 7, 9])
@@ -163,6 +169,7 @@ def test_slurm_pair_and_dependency(tmp_path):
             assert f"--plasmatron-start-step {start}" in result.stdout
             assert ("--plasmatron-enabled" in result.stdout) == bool(task)
             assert "--plasmatron-current 5" in result.stdout
+            assert "--disable-rho-filter" not in result.stdout
             assert "--max-electrons 300000 --max-ions 300000" in result.stdout
             assert "--plasmatron-start-phi-v" not in result.stdout
             assert ("run/plasmatron_5A" if task else "run/reference") in result.stdout
